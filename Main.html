@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web5 Camera App</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background for professional feel */
+            color: #e6edf3;
+            min-height: 100vh;
+        }
+        #video-container {
+            position: relative;
+            width: 100%;
+            height: 60vh; /* Responsive height */
+            background: #1f2731;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            border-radius: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        #video-preview {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 0.75rem;
+            transition: transform 0.3s ease, filter 0.3s ease;
+        }
+        .mirror {
+            transform: scaleX(-1);
+        }
+        .range-label {
+            white-space: nowrap;
+        }
+        /* Custom track style for range inputs */
+        input[type=range]::-webkit-slider-runnable-track {
+            background: #36404c;
+            height: 4px;
+            border-radius: 2px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #4A90E2;
+            margin-top: -6px;
+            cursor: grab;
+        }
+        /* Fullscreen styles */
+        #video-container:fullscreen {
+            width: 100vw;
+            height: 100vh;
+            margin: 0;
+            border-radius: 0;
+        }
+        #video-container:fullscreen #video-preview {
+             border-radius: 0;
+        }
+        .control-button {
+            transition: all 0.2s;
+            box-shadow: 0 4px #2c5282;
+            padding: 0.75rem 1.5rem; /* Increased padding for better touch targets */
+        }
+        .control-button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 5px #2c5282;
+        }
+        .control-button:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px #2c5282;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        <header class="mb-6 text-center">
+            <h1 class="text-3xl font-bold text-indigo-400">Web5 Camera Lab</h1>
+            <p class="text-sm text-gray-400">Live Video Processing & Controls</p>
+        </header>
+
+        <!-- Video Preview Area -->
+        <div id="video-container">
+            <video id="video-preview" autoplay playsinline muted class="rounded-xl"></video>
+            <div id="status-message" class="absolute text-lg text-gray-300 p-4 bg-black bg-opacity-50 rounded-lg">
+                Loading camera... Please grant access.
+            </div>
+        </div>
+
+        <!-- Controls Section -->
+        <div class="bg-gray-800 p-6 rounded-xl shadow-2xl">
+
+            <!-- Adjustment Sliders -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                <!-- Brightness -->
+                <div>
+                    <label for="brightness" class="block text-sm font-medium mb-1">Brightness (<span id="bright-val">100</span>%)</label>
+                    <input type="range" id="brightness" min="0" max="200" value="100" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                </div>
+                <!-- Contrast -->
+                <div>
+                    <label for="contrast" class="block text-sm font-medium mb-1">Contrast (<span id="contrast-val">100</span>%)</label>
+                    <input type="range" id="contrast" min="0" max="300" value="100" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                </div>
+                <!-- Gamma (Sepia Proxy for Tone) -->
+                <div>
+                    <label for="gamma" class="block text-sm font-medium mb-1">Gamma/Sepia Tone (<span id="gamma-val">0</span>%)</label>
+                    <input type="range" id="gamma" min="0" max="100" value="0" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                    <p class="text-xs text-gray-500 mt-1">Note: True gamma is not supported by CSS filters; Sepia is used as an adjustable tone proxy.</p>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <button id="mirror-btn" class="control-button bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg">
+                    Mirror Preview
+                </button>
+                <button id="switch-btn" class="control-button bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg" disabled>
+                    Switch Camera
+                </button>
+                <button id="fullscreen-btn" class="control-button bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg">
+                    Fullscreen
+                </button>
+                <button id="capture-btn" class="control-button bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg">
+                    Capture Image
+                </button>
+                <!-- NEW GEMINI API BUTTON -->
+                <button id="analyze-btn" class="control-button bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg col-span-2 md:col-span-4" disabled>
+                    ✨ Analyze Image
+                </button>
+            </div>
+            <p id="camera-info" class="text-sm text-gray-500 mt-4 text-center">Checking for cameras...</p>
+        </div>
+
+        <!-- Output Area (Canvas for Capture) -->
+        <div class="mt-8">
+            <h2 class="text-xl font-semibold mb-3 text-gray-300">Captured Image</h2>
+            <canvas id="capture-canvas" class="hidden w-full h-auto rounded-lg border-2 border-gray-700" style="max-height: 40vh;"></canvas>
+            <div id="capture-link" class="mt-2 text-center hidden">
+                <a id="download-link" download="web5-capture.png" class="text-sm text-indigo-400 hover:text-indigo-300 transition" href="#">Download Image</a>
+            </div>
+            <p id="capture-placeholder" class="text-gray-500 text-center py-6 border border-dashed border-gray-700 rounded-lg">No image captured yet.</p>
+        </div>
+        
+        <!-- LLM Analysis Output -->
+        <div class="mt-8 bg-gray-900 p-6 rounded-xl hidden" id="analysis-result-container">
+            <h2 class="text-xl font-semibold mb-3 text-purple-400">✨ Gemini Image Analysis & Grading Suggestion</h2>
+            <div id="analysis-output" class="text-gray-300 whitespace-pre-wrap leading-relaxed text-sm"></div>
+            <!-- Citations are not expected for multimodal descriptive analysis, but kept for robustness -->
+            <div id="analysis-sources" class="mt-4 text-xs text-gray-500"></div> 
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video-preview');
+        const videoContainer = document.getElementById('video-container');
+        const statusMessage = document.getElementById('status-message');
+        const cameraInfo = document.getElementById('camera-info');
+        const switchBtn = document.getElementById('switch-btn');
+        const mirrorBtn = document.getElementById('mirror-btn');
+        const fullscreenBtn = document.getElementById('fullscreen-btn');
+        const captureBtn = document.getElementById('capture-btn');
+        const analyzeBtn = document.getElementById('analyze-btn');
+        const canvas = document.getElementById('capture-canvas');
+        const downloadLink = document.getElementById('download-link');
+        const capturePlaceholder = document.getElementById('capture-placeholder');
+        const captureLinkDiv = document.getElementById('capture-link');
+        const analysisResultContainer = document.getElementById('analysis-result-container');
+        const analysisOutput = document.getElementById('analysis-output');
+        const analysisSources = document.getElementById('analysis-sources');
+
+        const brightnessInput = document.getElementById('brightness');
+        const contrastInput = document.getElementById('contrast');
+        const gammaInput = document.getElementById('gamma'); // Used for Sepia filter
+
+        const brightVal = document.getElementById('bright-val');
+        const contrastVal = document.getElementById('contrast-val');
+        const gammaVal = document.getElementById('gamma-val');
+
+        let currentStream = null;
+        let isMirrored = false;
+        let wakeLock = null;
+        let videoDevices = [];
+        let currentDeviceId = null;
+        let deviceIndex = -1;
+        let lastCapturedImageB64 = null; // Stores Base64 for analysis
+
+        // Gemini API Configuration
+        const MODEL_NAME = 'gemini-2.5-flash-preview-09-2025';
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
+
+        /**
+         * Utility for exponential backoff retry logic.
+         */
+        async function exponentialBackoffFetch(url, options, maxRetries = 5) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status !== 429) {
+                        return response;
+                    }
+                    // If 429 (Too Many Requests), wait and retry
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                } catch (error) {
+                    if (i === maxRetries - 1) throw error;
+                    // For network errors, wait and retry
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+            throw new Error('API request failed after maximum retries.');
+        }
+
+        /**
+         * Custom Toast Notification (replacing alert()).
+         */
+        function showToast(message, bgColor) {
+            const toast = document.createElement('div');
+            toast.className = `fixed top-4 right-4 text-white p-3 rounded-lg shadow-xl z-50 transition-opacity duration-300 ${bgColor}`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
+        /**
+         * Wake Lock API: Keeps the screen awake while the app is active.
+         */
+        async function requestWakeLock() {
+            if ('wakeLock' in navigator) {
+                try {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    console.log('Wake Lock active.');
+                    // Re-acquire the lock if it's released (e.g., screen orientation change)
+                    wakeLock.addEventListener('release', () => {
+                        console.log('Wake Lock released, attempting to re-acquire.');
+                        requestWakeLock();
+                    });
+                } catch (err) {
+                    console.error('Wake Lock request failed:', err.name, err.message);
+                }
+            } else {
+                console.warn('Wake Lock API not supported.');
+            }
+        }
+
+        /**
+         * Filter Adjustments: Applies brightness, contrast, and sepia.
+         */
+        function applyFilters() {
+            const b = brightnessInput.value;
+            const c = contrastInput.value;
+            const s = gammaInput.value;
+
+            brightVal.textContent = b;
+            contrastVal.textContent = c;
+            gammaVal.textContent = s;
+
+            video.style.filter = `brightness(${b}%) contrast(${c}%) sepia(${s}%)`;
+        }
+
+        /**
+         * Stops the current camera stream cleanly.
+         */
+        function stopStream() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => {
+                    track.stop();
+                    console.log(`Track ${track.kind} stopped.`);
+                });
+                currentStream = null;
+            }
+        }
+
+        /**
+         * Device Enumeration: Finds all available video inputs.
+         */
+        async function enumerateVideoDevices() {
+            try {
+                // Ensure we have permissions granted before enumerating for labels
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const newDevices = devices.filter(device => device.kind === 'videoinput');
+
+                if (newDevices.length === 0) {
+                    cameraInfo.textContent = "No video input devices found.";
+                    switchBtn.disabled = true;
+                    return false;
+                }
+
+                videoDevices = newDevices;
+
+                // Update device index and ID
+                if (currentDeviceId) {
+                    const existingIndex = videoDevices.findIndex(d => d.deviceId === currentDeviceId);
+                    if (existingIndex !== -1) {
+                        deviceIndex = existingIndex;
+                    } else {
+                        // Current device disconnected, default to first available
+                        currentDeviceId = videoDevices[0].deviceId;
+                        deviceIndex = 0;
+                    }
+                } else {
+                    currentDeviceId = videoDevices[0].deviceId;
+                    deviceIndex = 0;
+                }
+
+                const currentLabel = videoDevices[deviceIndex].label || `Camera ${deviceIndex + 1}`;
+                cameraInfo.textContent = `Found ${videoDevices.length} camera(s). Current: ${currentLabel}`;
+                switchBtn.disabled = videoDevices.length <= 1;
+                return true;
+
+            } catch (err) {
+                console.error('Error enumerating devices: ', err);
+                cameraInfo.textContent = 'Failed to list video devices. Check permissions.';
+                switchBtn.disabled = true;
+                return false;
+            }
+        }
+
+        /**
+         * Camera Access and Stream Setup with simplified constraints.
+         */
+        async function startCamera(deviceId) {
+            stopStream();
+
+            const constraints = {
+                video: {
+                    // Use a simple deviceId match to prevent browser constraint conflicts
+                    deviceId: { exact: deviceId }
+                }
+            };
+
+            statusMessage.textContent = 'Connecting to camera...';
+
+            try {
+                currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = currentStream;
+
+                video.onloadedmetadata = () => {
+                    video.play();
+                    statusMessage.classList.add('hidden');
+                    console.log(`Stream started with device ID: ${deviceId}`);
+                    requestWakeLock();
+                    enumerateVideoDevices(); // Re-enumerate to update labels and counts
+                };
+            } catch (err) {
+                console.error('Error accessing media devices:', err.name, err.message);
+                
+                let errorMsg;
+                if (err.name === 'NotAllowedError') {
+                    errorMsg = 'Permission denied. Please grant camera access.';
+                } else if (err.name === 'NotFoundError') {
+                    errorMsg = 'No camera found matching constraints.';
+                } else if (err.name === 'NotReadableError' || err.name === 'ConstraintNotSatisfiedError') {
+                     // This is common on Chromebooks if the camera is busy or constraint is bad
+                    errorMsg = 'Camera is busy or access is blocked. Try restarting the app.';
+                } else {
+                    errorMsg = `Camera error: ${err.name}. Retrying...`;
+                }
+
+                statusMessage.textContent = errorMsg;
+                statusMessage.classList.remove('hidden');
+
+                // If the connection fails, try to switch to the next device
+                // Only retry if we have multiple devices to cycle through
+                if (videoDevices.length > 1 && deviceId !== videoDevices[videoDevices.length - 1].deviceId) {
+                    setTimeout(() => switchCamera(true), 1500); // Retry with next camera after a short delay
+                }
+            }
+        }
+
+        /**
+         * Switch Camera: Cycles through all available video devices.
+         */
+        async function switchCamera(wasError = false) {
+            if (videoDevices.length === 0) {
+                const foundDevices = await enumerateVideoDevices();
+                if (!foundDevices) return;
+            }
+            
+            // If it wasn't an error, increment the index
+            if (!wasError) {
+                deviceIndex = (deviceIndex + 1) % videoDevices.length;
+            }
+            // If it was an error, the index was already incremented in the error handling.
+
+            currentDeviceId = videoDevices[deviceIndex].deviceId;
+
+            statusMessage.textContent = `Switching to: ${videoDevices[deviceIndex].label || 'Camera ' + (deviceIndex + 1)}...`;
+            statusMessage.classList.remove('hidden');
+
+            await startCamera(currentDeviceId);
+        }
+
+        /**
+         * Mirror Preview: Toggles CSS transform.
+         */
+        function toggleMirror() {
+            isMirrored = !isMirrored;
+            video.classList.toggle('mirror', isMirrored);
+            mirrorBtn.textContent = isMirrored ? 'Un-Mirror Preview' : 'Mirror Preview';
+        }
+
+        /**
+         * Fullscreen: Toggles fullscreen mode for the video container.
+         */
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                videoContainer.requestFullscreen().catch(err => {
+                    console.error(`Error attempting to enable full-screen mode: ${err.message} (${err.name})`);
+                    showToast("Fullscreen failed. Browser might block it or API is unavailable.", 'bg-red-600');
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        /**
+         * Image Capture: Draws the video frame to a canvas and generates a download link.
+         */
+        function captureImage() {
+            if (!currentStream) {
+                showToast("Camera stream is not active.", 'bg-yellow-600');
+                return;
+            }
+
+            const ctx = canvas.getContext('2d');
+            const videoWidth = video.videoWidth;
+            const videoHeight = video.videoHeight;
+
+            canvas.width = videoWidth;
+            canvas.height = videoHeight;
+
+            // Apply mirror transformation to the canvas context
+            if (isMirrored) {
+                ctx.translate(videoWidth, 0);
+                ctx.scale(-1, 1);
+            }
+
+            // Draw the current video frame (raw)
+            ctx.drawImage(video, 0, 0, videoWidth, videoHeight);
+
+            // Reset canvas transformation
+            if (isMirrored) {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+            }
+
+            // Convert the canvas content to a PNG data URL and store the Base64 part
+            const dataURL = canvas.toDataURL('image/png');
+            // Extract base64 part (data:image/png;base64,...)
+            lastCapturedImageB64 = dataURL.split(',')[1]; 
+            
+            downloadLink.href = dataURL;
+
+            // Show canvas and hide placeholder
+            canvas.classList.remove('hidden');
+            captureLinkDiv.classList.remove('hidden');
+            capturePlaceholder.classList.add('hidden');
+            analyzeBtn.disabled = false; // Enable analysis button
+
+            // Hide previous analysis if a new image is captured
+            analysisResultContainer.classList.add('hidden');
+            analysisOutput.textContent = '';
+            analysisSources.innerHTML = '';
+
+
+            showToast("Image captured successfully! Ready for analysis.", 'bg-green-600');
+        }
+        
+        /**
+         * Analyzes the last captured image using the Gemini API (Multimodal).
+         */
+        async function analyzeCapturedImage() {
+            if (!lastCapturedImageB64) {
+                showToast("Please capture an image first.", 'bg-yellow-600');
+                return;
+            }
+
+            analyzeBtn.textContent = 'Analyzing...';
+            analyzeBtn.disabled = true;
+            analysisResultContainer.classList.remove('hidden');
+            analysisOutput.textContent = 'Loading analysis...';
+            analysisSources.innerHTML = '';
+
+            const userPrompt = "Analyze this image. Describe the subject, composition, and lighting. Then, provide a creative suggestion for color grading (e.g., moody blue, high-key vintage) and a brief description of how that grade would change the visual impact. Format your response professionally.";
+            
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: userPrompt },
+                            {
+                                inlineData: {
+                                    mimeType: "image/png",
+                                    data: lastCapturedImageB64
+                                }
+                            }
+                        ]
+                    }
+                ],
+                // System instructions to guide the model's persona
+                systemInstruction: {
+                    parts: [{ text: "You are a professional cinematic colorist and photography critic. Provide insightful, actionable feedback and creative descriptions in a single paragraph or bulleted list." }]
+                }
+            };
+
+            try {
+                const response = await exponentialBackoffFetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    const text = candidate.content.parts[0].text;
+                    analysisOutput.textContent = text;
+                    
+                    showToast("Analysis complete!", 'bg-purple-600');
+                } else {
+                    analysisOutput.textContent = 'Error: No analysis text returned. Check console for details.';
+                    console.error('API response error:', result);
+                    showToast("Analysis failed: Empty response.", 'bg-red-600');
+                }
+
+            } catch (error) {
+                console.error('Gemini API Fetch Error:', error);
+                analysisOutput.textContent = `Error: Could not connect to the analysis service. (${error.message})`;
+                showToast("Analysis failed due to connection error.", 'bg-red-600');
+            } finally {
+                analyzeBtn.textContent = '✨ Analyze Image';
+                analyzeBtn.disabled = false;
+            }
+        }
+
+        // --- Event Listeners ---
+
+        // 1. Initial Setup on load
+        window.addEventListener('load', async () => {
+            // Force a simple initial permission request to populate device lists
+            try {
+                statusMessage.textContent = 'Awaiting camera permissions...';
+                const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                tempStream.getTracks().forEach(track => track.stop());
+                statusMessage.textContent = 'Checking for cameras...';
+            } catch (e) {
+                statusMessage.textContent = 'Camera permission required to start.';
+                return;
+            }
+
+            const foundDevices = await enumerateVideoDevices();
+            if (foundDevices) {
+                await startCamera(currentDeviceId);
+            }
+        });
+
+        // 2. Filter change listeners
+        const filterInputs = [brightnessInput, contrastInput, gammaInput];
+        filterInputs.forEach(input => input.addEventListener('input', applyFilters));
+
+        // 3. Button listeners
+        mirrorBtn.addEventListener('click', toggleMirror);
+        switchBtn.addEventListener('click', () => switchCamera(false));
+        fullscreenBtn.addEventListener('click', toggleFullscreen);
+        captureBtn.addEventListener('click', captureImage);
+        analyzeBtn.addEventListener('click', analyzeCapturedImage);
+        
+        // 4. Update Fullscreen button text when the state changes
+        document.addEventListener('fullscreenchange', () => {
+            fullscreenBtn.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+        });
+
+        // 5. Wake Lock management when the page visibility changes
+        document.addEventListener('visibilitychange', async () => {
+            if (document.visibilityState === 'visible' && currentStream) {
+                await requestWakeLock();
+            } else if (wakeLock !== null) {
+                try {
+                   await wakeLock.release();
+                   wakeLock = null;
+                   console.log('Wake Lock released due to visibility change.');
+                } catch (e) {
+                   console.warn('Wake Lock release failed:', e);
+                }
+            }
+        });
+        
+        // 6. Monitor for device changes (e.g., plugging in a USB camera)
+        if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+            navigator.mediaDevices.addEventListener('devicechange', enumerateVideoDevices);
+        }
+    </script>
+</body>
+</html>
